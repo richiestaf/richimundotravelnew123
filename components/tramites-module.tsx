@@ -7,18 +7,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   FileText, CheckCircle, Clock, AlertCircle, ChevronRight,
-  Upload, Globe, Shield, ArrowLeft, Lock, UserCheck, X
+  Upload, Globe, Shield, ArrowLeft, Lock
 } from "lucide-react"
 import { encryptData, decryptData } from "@/lib/crypto"
-import { loginUser } from "@/lib/auth"
-import { addTramite, type SessionUser } from "@/lib/storage"
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog"
 
 // ---- TIPOS ----
 type TipoTramite = "visa" | "pasaporte" | null
@@ -95,13 +86,7 @@ function Campo({ label, required, children, error }: { label: string; required?:
 }
 
 // ==================== MÓDULO PRINCIPAL ====================
-export default function TramitesModule({
-  usuarioRol,
-  currentUser,
-}: {
-  usuarioRol?: string
-  currentUser?: SessionUser | null
-}) {
+export default function TramitesModule() {
   const [tipo, setTipo] = useState<TipoTramite>(null)
   const [paisVisa, setPaisVisa] = useState<PaisVisa | null>(null)
   const [step, setStep] = useState(0)
@@ -150,22 +135,16 @@ export default function TramitesModule({
 
   const generarFolio = () => `MT-${Date.now().toString().slice(-8)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`
 
-  // ── Estado de cifrado / descifrado ──────────────────────────────────────────
+  // Almacena los datos sensibles cifrados (solo el admin puede descifrarlos)
   const [datosCifrados, setDatosCifrados] = useState<string | null>(null)
   const [mostrarDescifrado, setMostrarDescifrado] = useState(false)
   const [datosDescifrados, setDatosDescifrados] = useState<Record<string, unknown> | null>(null)
 
-  // ── Modal de login de administrador ─────────────────────────────────────────
-  const [modalAdminAbierto, setModalAdminAbierto] = useState(false)
-  const [adminEmail, setAdminEmail] = useState("")
-  const [adminPassword, setAdminPassword] = useState("")
-  const [adminError, setAdminError] = useState("")
-  const [adminCargando, setAdminCargando] = useState(false)
-
-  const avanzarVisa = () => {
+  const avanzarVisa = async () => {
     if (step === 1 && !paisVisa) return
     if (step === 2 && !validarVisa()) return
     if (step === 3) {
+      // Cifrar campos sensibles antes de confirmar
       const sensibles = {
         pasaporte: formVisa.pasaporte,
         fechaNac: formVisa.fechaNac,
@@ -176,37 +155,19 @@ export default function TramitesModule({
         email: formVisa.email,
         telefono: formVisa.telefono,
       }
-      // encryptData es ahora síncrono (crypto-js)
-      const cifrado = encryptData(sensibles)
+      const cifrado = await encryptData(sensibles)
       setDatosCifrados(cifrado)
-      const nuevoFolio = generarFolio()
-      setFolio(nuevoFolio)
-
-      // Persistir en localStorage
-      if (currentUser) {
-        addTramite({
-          id: `tr-${Date.now()}`,
-          userId: currentUser.id,
-          userEmail: currentUser.email,
-          userNombre: currentUser.nombre,
-          folio: nuevoFolio,
-          tipo: "visa",
-          pais: paisVisa ?? undefined,
-          datosCifrados: cifrado,
-          estado: "recibido",
-          creadoEn: new Date().toISOString(),
-        })
-      }
-
+      setFolio(generarFolio())
       setStep(4)
       return
     }
     setStep(s => s + 1)
   }
 
-  const avanzarPasaporte = () => {
+  const avanzarPasaporte = async () => {
     if (step === 1 && !validarPasaporte()) return
     if (step === 2) {
+      // Cifrar campos sensibles antes de confirmar
       const sensibles = {
         nombre: formPasaporte.nombre,
         apellidos: formPasaporte.apellidos,
@@ -216,94 +177,24 @@ export default function TramitesModule({
         email: formPasaporte.email,
         telefono: formPasaporte.telefono,
       }
-      // encryptData es ahora síncrono (crypto-js)
-      const cifrado = encryptData(sensibles)
+      const cifrado = await encryptData(sensibles)
       setDatosCifrados(cifrado)
-      const nuevoFolio = generarFolio()
-      setFolio(nuevoFolio)
-
-      // Persistir en localStorage
-      if (currentUser) {
-        addTramite({
-          id: `tr-${Date.now()}`,
-          userId: currentUser.id,
-          userEmail: currentUser.email,
-          userNombre: currentUser.nombre,
-          folio: nuevoFolio,
-          tipo: "pasaporte",
-          datosCifrados: cifrado,
-          estado: "recibido",
-          creadoEn: new Date().toISOString(),
-        })
-      }
-
+      setFolio(generarFolio())
       setStep(3)
       return
     }
     setStep(s => s + 1)
   }
 
-  /**
-   * Intenta descifrar los datos a través de la API route protegida.
-   * Requiere un token Bearer válido con rol "admin".
-   * Si el usuario actual NO es admin, abre el modal de login de administrador.
-   */
-  const solicitarDescifrado = () => {
-    const esAdmin = usuarioRol === "admin" || currentUser?.rol === "admin"
-    if (esAdmin) {
-      // El usuario ya es admin: descifrar directamente con crypto-js sin modal
-      ejecutarDescifradoComoAdmin()
-    } else {
-      // Usuario sin rol de admin: pedir credenciales en el modal elegante
-      setAdminEmail("")
-      setAdminPassword("")
-      setAdminError("")
-      setModalAdminAbierto(true)
-    }
-  }
-
-  /**
-   * Descifra los datos sensibles directamente con crypto-js (síncrono).
-   * Solo se llega aquí tras validar que el rol es "admin".
-   */
-  const ejecutarDescifradoComoAdmin = () => {
+  const handleDescifrar = async () => {
     if (!datosCifrados) return
     try {
-      const datos = decryptData<Record<string, unknown>>(datosCifrados)
+      const datos = await decryptData<Record<string, unknown>>(datosCifrados)
       setDatosDescifrados(datos)
       setMostrarDescifrado(true)
-      setModalAdminAbierto(false)
     } catch {
-      setAdminError("Error al descifrar los datos. Los datos pueden haber sido alterados.")
+      setDatosDescifrados(null)
     }
-  }
-
-  /**
-   * Maneja el submit del formulario de login de admin en el modal.
-   * Valida credenciales con loginUser() y, si el rol es "admin",
-   * construye el token y llama a la API.
-   */
-  const handleLoginAdmin = (e: React.FormEvent) => {
-    e.preventDefault()
-    setAdminError("")
-    setAdminCargando(true)
-
-    // loginUser es ahora síncrono
-    const result = loginUser(adminEmail, adminPassword)
-    setAdminCargando(false)
-
-    if (!result.ok) {
-      setAdminError("Credenciales incorrectas.")
-      return
-    }
-
-    if (result.user.rol !== "admin") {
-      setAdminError("Acceso restringido. Se requiere rol de Administrador.")
-      return
-    }
-
-    // Descifrar directamente con crypto-js (síncrono, sin API route)
-    ejecutarDescifradoComoAdmin()
   }
 
   const reiniciar = () => {
@@ -582,18 +473,15 @@ export default function TramitesModule({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={solicitarDescifrado}
+                    onClick={handleDescifrar}
                     className="border-[#8E44AD] text-[#8E44AD] hover:bg-[#8E44AD] hover:text-white w-full"
                   >
                     <Shield className="w-4 h-4 mr-2" />
-                    {usuarioRol === "admin" ? "Ver datos descifrados (Admin)" : "Solicitar acceso Admin"}
+                    Demostrar descifrado (vista Admin)
                   </Button>
                   {mostrarDescifrado && datosDescifrados && (
                     <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-1 text-xs">
-                      <p className="font-semibold text-amber-800 mb-2 flex items-center gap-1">
-                        <UserCheck className="w-3.5 h-3.5" />
-                        Datos descifrados — verificado por API (Admin)
-                      </p>
+                      <p className="font-semibold text-amber-800 mb-2">Datos descifrados (solo Admin):</p>
                       {Object.entries(datosDescifrados).filter(([, v]) => v).map(([k, v]) => (
                         <div key={k} className="flex justify-between gap-2">
                           <span className="text-amber-700 capitalize">{k}:</span>
@@ -777,18 +665,15 @@ export default function TramitesModule({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={solicitarDescifrado}
+                    onClick={handleDescifrar}
                     className="border-[#8E44AD] text-[#8E44AD] hover:bg-[#8E44AD] hover:text-white w-full"
                   >
                     <Shield className="w-4 h-4 mr-2" />
-                    {usuarioRol === "admin" ? "Ver datos descifrados (Admin)" : "Solicitar acceso Admin"}
+                    Demostrar descifrado (vista Admin)
                   </Button>
                   {mostrarDescifrado && datosDescifrados && (
                     <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-1 text-xs">
-                      <p className="font-semibold text-amber-800 mb-2 flex items-center gap-1">
-                        <UserCheck className="w-3.5 h-3.5" />
-                        Datos descifrados — verificado por API (Admin)
-                      </p>
+                      <p className="font-semibold text-amber-800 mb-2">Datos descifrados (solo Admin):</p>
                       {Object.entries(datosDescifrados).filter(([, v]) => v).map(([k, v]) => (
                         <div key={k} className="flex justify-between gap-2">
                           <span className="text-amber-700 capitalize">{k}:</span>
@@ -824,102 +709,5 @@ export default function TramitesModule({
     )
   }
 
-  return (
-    <>
-      {/* ── Modal de acceso restringido — login de Administrador ── */}
-      <Dialog open={modalAdminAbierto} onOpenChange={(open) => {
-        if (!open) { setModalAdminAbierto(false); setAdminError("") }
-      }}>
-        <DialogContent className="sm:max-w-md">
-          {/* Cabecera del modal */}
-          <DialogHeader>
-            <div className="flex items-center gap-3 mb-1">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#E91E8C] to-[#8E44AD] flex items-center justify-center shrink-0">
-                <Lock className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <DialogTitle className="text-slate-800">Acceso Restringido</DialogTitle>
-                <DialogDescription className="text-slate-500 text-xs mt-0.5">
-                  Se requieren credenciales de Administrador para descifrar esta información.
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-
-          {/* Aviso de seguridad */}
-          <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 text-xs text-amber-800">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-            <span>
-              Esta acción queda registrada. El acceso no autorizado a datos personales está penado por la ley (LFPDPPP).
-            </span>
-          </div>
-
-          {/* Formulario de login */}
-          <form onSubmit={handleLoginAdmin} className="space-y-4 mt-1">
-            <div>
-              <Label htmlFor="admin-email-modal" className="text-slate-700 font-medium text-sm">
-                Correo de Administrador
-              </Label>
-              <Input
-                id="admin-email-modal"
-                type="email"
-                placeholder="admin@mundotravel.com"
-                value={adminEmail}
-                onChange={(e) => setAdminEmail(e.target.value)}
-                className="mt-1.5 border-2 border-slate-200 focus:border-[#E91E8C] transition-all"
-                required
-                autoFocus
-              />
-            </div>
-            <div>
-              <Label htmlFor="admin-pass-modal" className="text-slate-700 font-medium text-sm">
-                Contraseña
-              </Label>
-              <Input
-                id="admin-pass-modal"
-                type="password"
-                placeholder="••••••••"
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                className="mt-1.5 border-2 border-slate-200 focus:border-[#E91E8C] transition-all"
-                required
-              />
-            </div>
-
-            {adminError && (
-              <div className="flex items-center gap-2 text-red-600 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                {adminError}
-              </div>
-            )}
-
-            <div className="flex gap-3 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                className="flex-1"
-                onClick={() => { setModalAdminAbierto(false); setAdminError("") }}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                disabled={adminCargando}
-                className="flex-1 bg-gradient-to-r from-[#E91E8C] to-[#8E44AD] text-white hover:opacity-90 disabled:opacity-60"
-              >
-                {adminCargando ? (
-                  "Verificando..."
-                ) : (
-                  <>
-                    <UserCheck className="w-4 h-4 mr-2" />
-                    Acceder
-                  </>
-                )}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
-  )
+  return null
 }

@@ -53,13 +53,8 @@ import {
 } from "lucide-react"
 import Image from "next/image"
 import dynamic from "next/dynamic"
-import { loginUser, registerUser, generate2FACode, verify2FACode, ensureAdminExists } from "@/lib/auth"
+import { loginUser, registerUser, generate2FACode, verify2FACode } from "@/lib/auth"
 import type { SessionUser } from "@/lib/auth"
-import {
-  getCurrentUser, saveCurrentUser, clearCurrentUser,
-  getCart, saveCart, clearCart,
-  addReserva, type CartItem as StoredCartItem, type Reserva as StoredReserva,
-} from "@/lib/storage"
 
 const AdminModule = dynamic(() => import("@/components/admin-module"), { ssr: false })
 const TramitesModule = dynamic(() => import("@/components/tramites-module"), { ssr: false })
@@ -774,44 +769,43 @@ CalculadoraPuntos.displayName = "CalculadoraPuntos"
 export default function MundoTravel() {
   const [paginaActual, setPaginaActual] = useState("inicio")
   const [usuario, setUsuario] = useState<UserData | null>(() => {
-    if (typeof window !== "undefined") return getCurrentUser()
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("mt_usuario")
+      return saved ? JSON.parse(saved) : null
+    }
     return null
   })
   const [menuAbierto, setMenuAbierto] = useState(false)
   const [busqueda, setBusqueda] = useState("")
-  // Carrito inicializado desde el carrito del usuario actual (aislado por email)
-  const [carrito, setCarrito] = useState<any[]>(() => {
-    if (typeof window !== "undefined") {
-      const saved = getCurrentUser()
-      return saved ? getCart(saved.email) : []
-    }
-    return []
-  })
+  const [carrito, setCarrito] = useState<any[]>([])
   const [favoritos, setFavoritos] = useState<number[]>([])
   const [destinoSeleccionado, setDestinoSeleccionado] = useState<Destino | null>(null)
   const [experienciaSeleccionada, setExperienciaSeleccionada] = useState<Experiencia | null>(null)
   const [moduloAdmin, setModuloAdmin] = useState("dashboard")
   const [sidebarAdminAbierto, setSidebarAdminAbierto] = useState(false)
-  const [historialCompras, setHistorialCompras] = useState<any[]>([])
+  const [historialCompras, setHistorialCompras] = useState<any[]>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("mt_historial")
+      return saved ? JSON.parse(saved) : []
+    }
+    return []
+  })
 
-  // Asegurar que el admin por defecto exista al montar la app
-  useEffect(() => { ensureAdminExists() }, [])
-
-  // Persistir sesión del usuario con saveCurrentUser / clearCurrentUser
+  // Persistir usuario en localStorage al cambiar
   useEffect(() => {
     if (typeof window === "undefined") return
     if (usuario) {
-      saveCurrentUser(usuario as SessionUser)
+      localStorage.setItem("mt_usuario", JSON.stringify(usuario))
     } else {
-      clearCurrentUser()
+      localStorage.removeItem("mt_usuario")
     }
   }, [usuario])
 
-  // Persistir carrito aislado por email al cambiar
+  // Persistir historial en localStorage al cambiar
   useEffect(() => {
-    if (typeof window === "undefined" || !usuario) return
-    saveCart(usuario.email, carrito)
-  }, [carrito, usuario])
+    if (typeof window === "undefined") return
+    localStorage.setItem("mt_historial", JSON.stringify(historialCompras))
+  }, [historialCompras])
 
   // Estados para datos editables en admin
   const [destinos, setDestinos] = useState(destinosIniciales)
@@ -840,8 +834,6 @@ export default function MundoTravel() {
       puntos: user.puntos,
       membresia: user.membresia,
     })
-    // Cargar el carrito específico de este usuario (aislado por email)
-    setCarrito(getCart(user.email))
     if (user.rol === "admin") {
       setPaginaActual("admin")
     } else {
@@ -859,63 +851,30 @@ export default function MundoTravel() {
       puntos: user.puntos,
       membresia: user.membresia,
     })
-    // Nuevo usuario: carrito vacío (aún no tiene items en localStorage)
-    setCarrito(getCart(user.email))
     setPaginaActual("inicio")
   }
 
   const handleLogout = () => {
-    // Guardar el carrito actual antes de cerrar sesión (persistido por email)
-    if (usuario) saveCart(usuario.email, carrito)
     setUsuario(null)
-    setCarrito([])   // Vaciar carrito en memoria — no mezclar con otro usuario
-    clearCurrentUser()
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("mt_usuario")
+    }
     setPaginaActual("inicio")
   }
 
   const registrarCompra = (items: any[]) => {
-    const nuevasCompras = items.map((item: any) => {
-      const folio = `MT-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
-      const compra = {
-        id: Date.now() + Math.random(),
-        tipo: item.tipo || "destino",
-        nombre: item.item?.nombre || item.nombre || "Paquete",
-        fecha: new Date().toLocaleDateString("es-MX"),
-        total: item.total || 0,
-        estado: "Confirmada",
-        imagen: item.item?.imagen || "",
-        duracion: item.item?.duracion || "",
-        folio,
-      }
-
-      // Persistir en el arreglo de reservas de localStorage (aislado por userId)
-      if (usuario) {
-        addReserva({
-          id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          userId: usuario.id ?? usuario.email,
-          userEmail: usuario.email,
-          userNombre: usuario.nombre,
-          folio,
-          tipo: item.tipo || "destino",
-          titulo: item.item?.nombre || item.nombre || "Paquete",
-          detalles: {
-            destino: item.item?.nombre,
-            personas: item.personas || 1,
-            duracion: item.item?.duracion,
-          },
-          total: item.total || 0,
-          estado: "confirmada",
-          metodoPago: item.metodoPago || "tarjeta",
-          creadoEn: new Date().toISOString(),
-        })
-      }
-
-      return compra
-    })
+    const nuevasCompras = items.map((item: any) => ({
+      id: Date.now() + Math.random(),
+      tipo: item.tipo || "destino",
+      nombre: item.item?.nombre || item.nombre || "Paquete",
+      fecha: new Date().toLocaleDateString("es-MX"),
+      total: item.total || 0,
+      estado: "Confirmada",
+      imagen: item.item?.imagen || "",
+      duracion: item.item?.duracion || "",
+    }))
     setHistorialCompras((prev: any[]) => [...prev, ...nuevasCompras])
-    // Vaciar carrito en memoria y en localStorage (para este usuario)
     setCarrito([])
-    if (usuario) clearCart(usuario.email)
   }
 
   const agregarAlCarrito = (item: any) => {
@@ -4708,7 +4667,7 @@ export default function MundoTravel() {
       )}
       {paginaActual === "tramites" && (
         <div className="max-w-5xl mx-auto px-4 py-8">
-          <TramitesModule usuarioRol={usuario?.rol} currentUser={usuario as SessionUser | null} />
+          <TramitesModule />
         </div>
       )}
       {paginaActual === "pago" && (

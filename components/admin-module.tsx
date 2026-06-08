@@ -1,10 +1,6 @@
 "use client"
 
-import React, { useState, useCallback, useEffect } from "react"
-import {
-  getUsers, getReservas, getTramites, updateReserva, deleteReserva,
-  type StoredUser, type Reserva as StoredReserva, type Tramite as StoredTramite
-} from "@/lib/storage"
+import React, { useState, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -134,60 +130,21 @@ export default function AdminModule({
     setTimeout(() => setToast(""), 3000)
   }, [])
 
-  // ---- DATOS LIVE DESDE LOCALSTORAGE ----
-  const [reservas, setReservas] = useState<Reserva[]>([])
-  const [usuarios, setUsuarios] = useState<Usuario[]>([])
-  const [tramitesLive, setTramitesLive] = useState<StoredTramite[]>([])
-
-  // Mapea StoredReserva → Reserva (tipo interno del admin)
-  function mapReserva(r: StoredReserva): Reserva {
-    return {
-      id: r.id as unknown as number,
-      cliente: r.userNombre,
-      destino: (r.detalles?.destino as string) ?? r.titulo,
-      fecha: new Date(r.creadoEn).toLocaleDateString("es-MX"),
-      personas: (r.detalles?.personas as number) ?? 1,
-      total: r.total,
-      estado: r.estado === "confirmada" ? "Confirmada" : r.estado === "cancelada" ? "Cancelada" : "Pendiente",
-    }
-  }
-
-  // Mapea StoredUser → Usuario (tipo interno del admin)
-  function mapUsuario(u: StoredUser): Usuario {
-    return {
-      id: u.id as unknown as number,
-      nombre: u.nombre,
-      email: u.email,
-      membresia: u.membresia,
-      puntos: u.puntos,
-      ultimaCompra: new Date(u.creadoEn).toLocaleDateString("es-MX"),
-      estado: "Activo",
-    }
-  }
-
-  // Carga inicial + suscripción a cambios de storage (mismo tab y entre tabs)
-  useEffect(() => {
-    function cargarDatos() {
-      const storedReservas = getReservas()
-      const storedUsers = getUsers().filter(u => u.rol !== "admin")
-      const storedTramites = getTramites()
-      setReservas(storedReservas.map(mapReserva))
-      setUsuarios(storedUsers.map(mapUsuario))
-      setTramitesLive(storedTramites)
-    }
-
-    cargarDatos()
-
-    // Actualizar cuando otra pestaña o componente modifique localStorage
-    window.addEventListener("storage", cargarDatos)
-    // Polling cada 3 s para actualizaciones en el mismo tab
-    const interval = setInterval(cargarDatos, 3000)
-
-    return () => {
-      window.removeEventListener("storage", cargarDatos)
-      clearInterval(interval)
-    }
-  }, [])
+  // ---- DATOS DE ESTADO ----
+  const [reservas, setReservas] = useState<Reserva[]>([
+    { id: 1, cliente: "Juan Pérez", destino: "Cancún", fecha: "15/01/2025", personas: 2, total: 35000, estado: "Confirmada" },
+    { id: 2, cliente: "María García", destino: "París", fecha: "20/02/2025", personas: 4, total: 120000, estado: "Pendiente" },
+    { id: 3, cliente: "Carlos López", destino: "Tokio", fecha: "10/03/2025", personas: 1, total: 45000, estado: "Confirmada" },
+    { id: 4, cliente: "Ana Martínez", destino: "Roma", fecha: "05/04/2025", personas: 3, total: 75000, estado: "Cancelada" },
+    { id: 5, cliente: "Roberto Sánchez", destino: "Maldivas", fecha: "25/05/2025", personas: 2, total: 180000, estado: "Pendiente" },
+  ])
+  const [usuarios, setUsuarios] = useState<Usuario[]>([
+    { id: 1, nombre: "Juan Pérez", email: "juan@email.com", membresia: "Gold", puntos: 52, ultimaCompra: "10/12/2024", estado: "Activo" },
+    { id: 2, nombre: "María García", email: "maria@email.com", membresia: "Premium", puntos: 125, ultimaCompra: "05/12/2024", estado: "Activo" },
+    { id: 3, nombre: "Carlos López", email: "carlos@email.com", membresia: "Silver", puntos: 18, ultimaCompra: "01/11/2024", estado: "Activo" },
+    { id: 4, nombre: "Ana Martínez", email: "ana@email.com", membresia: "Sin membresía", puntos: 5, ultimaCompra: "15/08/2024", estado: "Inactivo" },
+    { id: 5, nombre: "Roberto Sánchez", email: "roberto@email.com", membresia: "Gold", puntos: 67, ultimaCompra: "20/12/2024", estado: "Activo" },
+  ])
   const [publicidad, setPublicidad] = useState<Publicidad[]>([
     { id: 1, nombre: "Promo Verano", plataforma: "Facebook", presupuesto: 15000, impresiones: 125000, clicks: 3200, conversiones: 45, estado: "Activa" },
     { id: 2, nombre: "Descuento París", plataforma: "Google", presupuesto: 20000, impresiones: 200000, clicks: 5600, conversiones: 78, estado: "Activa" },
@@ -561,23 +518,15 @@ export default function AdminModule({
           {/* Contenido principal */}
           <main className="flex-1 p-4 md:p-6 overflow-auto">
           {/* DASHBOARD */}
-          {tab === "dashboard" && (() => {
-            const ventasTotales = reservas.reduce((acc, r) => acc + r.total, 0)
-            const mesActual = new Date().getMonth()
-            const reservasMes = reservas.filter(r => {
-              const partes = r.fecha.split("/")
-              return partes.length === 3 && Number(partes[1]) - 1 === mesActual
-            }).length
-            const tramitesPendientes = tramitesLive.filter(t => t.estado === "recibido").length
-            return (
+          {tab === "dashboard" && (
             <div className="space-y-6">
               <h2 className="text-2xl font-bold text-slate-800">Dashboard General</h2>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  { label: "Ventas Totales", valor: `$${formatNum(ventasTotales)}`, icono: DollarSign, color: "from-pink-500 to-rose-500", sub: `${reservas.length} reservas en total`, up: true },
-                  { label: "Reservas del Mes", valor: String(reservasMes), icono: Clock, color: "from-purple-500 to-violet-500", sub: `${reservas.length} acumuladas`, up: true },
-                  { label: "Usuarios Registrados", valor: `${usuarios.length}`, icono: Users, color: "from-cyan-500 to-blue-500", sub: "Clientes activos", up: true },
-                  { label: "Trámites Pendientes", valor: `${tramitesPendientes}`, icono: FileText, color: "from-emerald-500 to-green-500", sub: `${tramitesLive.length} en total`, up: tramitesPendientes === 0 },
+                  { label: "Ventas Totales", valor: "$3,158,000", icono: DollarSign, color: "from-pink-500 to-rose-500", sub: "+12% vs mes anterior", up: true },
+                  { label: "Reservas del Mes", valor: "847", icono: Clock, color: "from-purple-500 to-violet-500", sub: "+8% vs mes anterior", up: true },
+                  { label: "Usuarios Activos", valor: `${usuarios.filter(u => u.estado === "Activo").length}`, icono: Users, color: "from-cyan-500 to-blue-500", sub: "Total registrados", up: true },
+                  { label: "Destinos Activos", valor: `${destinos.length}`, icono: MapPin, color: "from-emerald-500 to-green-500", sub: "En catálogo", up: true },
                 ].map((m, i) => (
                   <Card key={i} className={`bg-gradient-to-br ${m.color} text-white`}>
                     <CardContent className="p-5">
@@ -621,11 +570,8 @@ export default function AdminModule({
                   <CardHeader><CardTitle className="text-base flex items-center gap-2"><Star className="w-4 h-4 text-[#E91E8C]" />Reservas Recientes</CardTitle></CardHeader>
                   <CardContent>
                     <div className="space-y-3">
-                      {reservas.length === 0 && (
-                        <p className="text-sm text-slate-400 text-center py-4">Aún no hay reservas registradas.</p>
-                      )}
                       {reservas.slice(0, 4).map(r => (
-                        <div key={String(r.id)} className="flex items-center justify-between p-2 bg-slate-50 rounded-lg">
+                        <div key={r.id} className="flex items-center justify-between p-2 bg-slate-50 rounded-lg">
                           <div>
                             <p className="text-sm font-medium text-slate-800">{r.cliente}</p>
                             <p className="text-xs text-slate-500">{r.destino} — {r.fecha}</p>
@@ -638,8 +584,7 @@ export default function AdminModule({
                 </Card>
               </div>
             </div>
-            )
-          })()}
+          )}
 
           {/* ANALITICAS */}
           {tab === "analiticas" && (() => {
